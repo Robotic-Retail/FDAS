@@ -72,6 +72,34 @@ Power notes:
 | Fuse (main 24 V) | sized for 3 zones + relays + horns |
 | Relays K1, K2, K3 | existing board relays; check DC contact rating at 24 V |
 
+### Through-hole (THT) part picks for universal perfboard
+
+Common part families; confirm each datasheet and stock before ordering.
+
+| Function | THT part | Notes |
+|---|---|---|
+| Rs, 680 ohm, 2 W | Axial metal-oxide or metal-film, 2 W | Body about 11 mm long. Stand it vertically or lift it 3 to 5 mm off the board (up to 0.85 W in a short). 5% is acceptable since the firmware learns each zone's baseline. |
+| 4.7 kohm 1/2 W (sounder Rs, Rpd), 470 ohm 1/2 W (call point) | Axial metal-film, 1/2 W, 1% | Common stock values. |
+| 47k, 10k, 4.7k EOL (zones), 10k EOL (sounder) | Axial metal-film, 1/4 W, 1% | The 1% matters for the dividers. |
+| 100 nF filter | Radial ceramic (X7R), 50 V, 2.54 or 5.08 mm pitch | Place it right at the ADC header pin. |
+| 5.1 V clamp | 1N5231B (DO-35, 500 mW) or 1N4733A (DO-41, 1 W) | Cathode to the ADC node, anode to GND. |
+| Zone PTC | Bourns MF-R010 (100 mA hold, 60 V, radial, 5 mm pitch) | Rated for 24 V with margin. |
+| TVS at field terminals | SA28A or P6KE30A (axial, DO-15) | Banded (cathode) end to the + line. |
+| Main fuse | 5x20 mm glass fuse with PCB-mount holder | Rate it for the total load. |
+| Field wiring connections | 5.08 mm pitch screw terminal blocks (2-pole) | One per zone, plus the sounder line. |
+| Signal links | 2.54 mm pin headers or Dupont-style connectors | ADC and relay signal connections. |
+
+Optional 5 V supply (to get off USB):
+- **Murata OKI-78SR-5/1.5-W36-C:** SIP-3 drop-in replacement for a 7805, up to 36 V input, so it can run from the 24 V rail with little heat. First choice.
+- **L7805 (TO-220):** works from the board's 12 V rail. At 100 mA it dissipates about 0.7 W from 12 V and about 1.9 W from 24 V, so use a heatsink or stay on the 12 V input.
+
+Perfboard tips:
+- Use thick wire or doubled solder bridges for the 24 V, GND and sounder current paths.
+- Keep each divider and clamp close to its ADC pin; the 47k top resistor makes the node high impedance and sensitive to noise.
+- Space the 2 W resistors and the TVS diodes away from other parts.
+- Mark zener, TVS and PTC orientation on the board before soldering.
+- Use screw terminals for the relay-switched lines (Line A, Line B, zone bus) so horns and loads are easy to swap and test.
+
 ---
 
 ## 3. Diagrams
