@@ -1,0 +1,243 @@
+# FDAS test rig: pin map, parts, diagrams and firmware outline
+
+Controller: ATmega328PB (repurposed vending board), 3 conventional zones, 1 supervised sounder line, 3 relays.
+
+> Test rig only. This is not a listed or approved fire alarm panel. A real building needs certified equipment (NFPA 72 / EN 54, per local authority).
+
+Diagram images are in the `images` folder next to this file (PNG for viewing, SVG for editing).
+
+---
+
+## 1. Pin map
+
+| Pin | Channel | Function | Notes |
+|---|---|---|---|
+| PC0 | ADC0 | Zone 1 sense | 47k/10k divider + clamp |
+| PC1 | ADC1 | Zone 2 sense | same |
+| PC2 | ADC2 | Zone 3 sense | same |
+| PC3 | ADC3 | Sounder Line B sense | same divider, supervision |
+| PE2 | ADC6 | 24 V supply monitor | divider from fused 24 V; used as ratio reference |
+| PE3 | ADC7 / GPIO | Spare | disconnect the old coin-hopper circuit before reusing |
+| Relay K1 | board driver | Sounder positive (Line A) | COM = fused V+, NO = Line A, NC unused |
+| Relay K2 | board driver | Sounder return (Line B) | COM = GND, NO = Line B, NC unused |
+| Relay K3 | board driver | Zone reset | COM = fused V+, NC = zone bus (zones on by default); NO = alternative |
+
+Relay GPIO pins: use whichever pins the existing relay drivers already use (check the board schematic).
+
+Power notes:
+- Zone and sounder supply: 24 V (fused).
+- MCU 5 V: currently from USB. Preferably derive it from the 24 V rail (7805 from the 12 V rail, or a buck module) so the MCU does not depend on a PC or charger.
+
+---
+
+## 2. Parts list
+
+### Per zone (x3)
+
+| Part | Value | Rating | Qty |
+|---|---|---|---|
+| Series resistor Rs | 680 ohm | 2 W, 1% | 3 |
+| PTC resettable fuse | 100 mA hold | 30 V or higher | 3 |
+| EOL resistor | 4.7 kohm | 1/4 W, 1% | 3 |
+| Divider top resistor | 47 kohm | 1/4 W, 1% | 3 |
+| Divider bottom resistor | 10 kohm | 1/4 W, 1% | 3 |
+| Filter capacitor | 100 nF | 50 V ceramic | 3 |
+| Clamp | 5.1 V zener (BZX84C5V1) or BAT54S to 5 V | | 3 |
+| TVS at zone terminals | 28 V standoff (e.g. SMAJ28A) | | 3 |
+| Call point series resistor (in each call point) | 470 ohm | 1/2 W | per call point |
+
+### Sounder line
+
+| Part | Value | Rating | Qty |
+|---|---|---|---|
+| Rs (feed to Line B) | 4.7 kohm | 1/2 W, 1% | 1 |
+| Rpd (pull-down on Line A) | 4.7 kohm | 1/2 W, 1% | 1 |
+| EOL (last horn) | 10 kohm | 1/4 W, 1% | 1 |
+| Divider 47k + 10k | | 1/4 W, 1% | 1 each |
+| 100 nF + 5.1 V clamp | | | 1 each |
+| Fuse | sized to total horn current | | 1 |
+| Horns | 24 V DC, polarized (series diode) | | as needed |
+
+### Supply monitor (PE2)
+
+| Part | Value | Rating | Qty |
+|---|---|---|---|
+| Divider 47k + 10k | | 1/4 W, 1% | 1 each |
+| 100 nF + 5.1 V clamp | | | 1 each |
+
+### Shared
+
+| Part | Notes |
+|---|---|
+| Fuse (main 24 V) | sized for 3 zones + relays + horns |
+| Relays K1, K2, K3 | existing board relays; check DC contact rating at 24 V |
+
+---
+
+## 3. Diagrams
+
+### 3.1 Divider with clamp (used on every ADC input)
+
+![Divider with clamp](images/1_divider_clamp.png)
+
+Maps 0 to 24 V down to 0 to 4.2 V. The clamp protects the pin from surges on field cabling. The same circuit is used on PC0 to PC3 and on PE2 (24 V supply monitor, fed from the fused 24 V rail).
+
+### 3.2 One zone in detail (repeat for zones 1 to 3)
+
+![One zone](images/2_zone_circuit.png)
+
+All field devices are in parallel across Zone + and Zone -. The EOL resistor sits at the last device, not on the board.
+
+Reference levels (24 V, example, verify on the bench): normal about 20 V, alarm about 8 to 11 V, open about 24 V, short about 0 V.
+
+### 3.3 Three zones with the shared reset relay (K3)
+
+![Zone supply with K3](images/3_zone_supply_k3_reset.png)
+
+K3 feeds the zone bus from its NC contact, so the zones stay powered if the MCU hangs or reboots. Energize K3 for 2 to 3 s to reset latched detectors. If you use the NO contact instead, the zones are powered only while K3's coil is energized.
+
+### 3.4 Sounder circuit (supervised, K1 + K2)
+
+![Sounder circuit](images/4_sounder_circuit.png)
+
+How it works:
+- **Standby (K1, K2 off):** Line B sits near 17 V through Rs and the EOL path. Line A is held low by Rpd. Horns are reverse-biased, so they stay silent. Only the EOL resistor conducts, which allows supervision.
+- **Alarm (K2 on, then K1 on):** Line A goes to 24 V, Line B goes to GND, and the horns sound.
+- Expected Line B (standby): healthy about 17 V (ADC ~600), open about 22 V (~800), line short about 11.5 V (~410), Line B shorted to ground about 0 V.
+
+---
+
+## 4. Firmware outline
+
+### 4.1 Timing and tuning constants
+
+```c
+#define ADC_SAMPLES        16      // averaging per reading
+#define DEBOUNCE_MS        1500    // state must persist before it is accepted
+#define RESET_OFF_MS       3000    // zone power interrupted for this long
+#define RESET_LOCKOUT_MS   8000    // ignore zone readings after reset
+#define SOUNDER_SETTLE_MS  200     // wait after switching K1/K2 before reading ADC3
+#define WDT_TIMEOUT        WDTO_1S
+
+// ratios = V_node / V_supply, from the 47k/10k dividers (same ratio on every channel)
+#define ZONE_NORMAL_TOL    0.08f   // +/- around the learned normal value
+#define ZONE_SHORT_MAX     0.10f
+#define SND_NORMAL_TOL     0.06f
+#define SND_SHORT_MAX      0.10f
+```
+
+All thresholds are examples. Measure the real values on the bench and adjust.
+
+### 4.2 Data model
+
+```c
+typedef enum { Z_NORMAL, Z_ALARM, Z_OPEN, Z_SHORT } zstate_t;
+
+typedef struct {
+  float    ratio_normal;      // learned at commissioning
+  zstate_t raw;               // instantaneous classification
+  zstate_t stable;            // after debounce
+  bool     alarm_latched;     // firmware latch
+  uint32_t since_ms;          // time raw state last changed
+} zone_t;
+
+zone_t zone[3];
+```
+
+### 4.3 Main structure
+
+```c
+setup():
+  set relay outputs to safe states first (K1 off, K2 off, K3 so zones are powered)
+  init ADC (prescaler /128 at 16 MHz, /64 at 8 MHz), disable digital buffers (DIDR0)
+  init LEDs, buzzer, buttons
+  enable watchdog and brown-out detection
+  learn_normal():   // run once at commissioning, store in EEPROM
+      for each zone: ratio_normal = avg(adc_zone / adc_supply)
+      sounder: ratio_normal = avg(adc3 / adc_supply)
+
+loop():
+  wdt_reset()
+  read_supply()                                   // ADC6, averaged
+  if (!reset_lockout_active) {
+      for each zone i:
+          raw = classify_zone(i)                   // see 4.4
+          debounce(zone[i], raw, DEBOUNCE_MS)
+          if (zone[i].stable == Z_ALARM) zone[i].alarm_latched = true
+  }
+  if (!sounder_active && sounder_settled)
+      sounder_state = classify_sounder()           // open / short / ground / normal
+  update_outputs()                                 // see 4.5
+  handle_buttons()                                 // silence, reset
+```
+
+### 4.4 Classification
+
+```c
+zstate_t classify_zone(i):
+  r = adc_zone[i] / adc_supply                     // ratio
+  if (r < ZONE_SHORT_MAX)                          return Z_SHORT;
+  if (r > zone[i].ratio_normal + ZONE_NORMAL_TOL)  return Z_OPEN;
+  if (r < zone[i].ratio_normal - ZONE_NORMAL_TOL)  return Z_ALARM;
+  return Z_NORMAL;
+```
+
+Rough example ratios (24 V supply): open about 1.0, normal about 0.83 to 0.87, alarm about 0.35 to 0.5, short about 0. The sounder line uses the same method with its own learned baseline: healthy about 0.71, open about 0.93, short about 0.48, Line B shorted to ground about 0. A stuck K2 (contacts welded) reads like a ground fault in standby.
+
+### 4.5 Alarm outputs
+
+```c
+sounder_on():     // order matters
+  K2_on();  delay(10..20 ms);  K1_on();  sounder_active = true;
+
+sounder_off():
+  K1_off(); delay(10..20 ms);  K2_off(); sounder_active = false;
+  settle_timer = now + SOUNDER_SETTLE_MS;
+
+update_outputs():
+  any_alarm = zone[0..2].alarm_latched
+  if (any_alarm && !silenced)  sounder_on(); else sounder_off();
+  LEDs: per-zone alarm / fault; fault LED and buzzer for open, short or supply out of range
+```
+
+Ignore ADC3 while the alarm is active (Line B is grounded then). Wait SOUNDER_SETTLE_MS after switching off before reading again.
+
+### 4.6 Zone reset (K3)
+
+```c
+zone_reset():
+  zone_relay_cut();                  // K3 energized for the NC wiring, de-energized for NO
+  delay(RESET_OFF_MS);               // keep the watchdog serviced
+  zone_relay_restore();
+  clear_all_latches();
+  reset_lockout_until = now + RESET_LOCKOUT_MS;   // detectors need time to power up
+```
+
+After the lockout, any zone still reading alarm is a real alarm and latches again.
+
+### 4.7 Fault conditions to report
+
+- Zone open or short
+- Sounder line open, short or ground fault
+- K2 stuck closed (Line B about 0 V in standby)
+- Supply monitor out of range
+- Watchdog or brown-out reset (log it)
+
+### 4.8 Robustness checklist
+
+- Enable the watchdog and brown-out detection.
+- Set relay outputs to safe states first thing at boot.
+- Keep thresholds as constants, or in EEPROM, so they can be tuned.
+- Store learned normal values in EEPROM and re-learn only on command.
+- Service the watchdog during the reset delay.
+
+---
+
+## 5. Board changes summary
+
+1. Add the 3 zone front ends (PTC, Rs, divider + clamp) on PC0 to PC2.
+2. Add the sounder resistors (Rs, Rpd, EOL), the Line B divider on PC3, and wire K1 and K2 as in 3.4.
+3. Add the supply monitor divider on PE2.
+4. Wire K3 as the zone reset (NC contact if you can reach the pin).
+5. Consider moving the MCU 5 V supply off USB to a regulator from the 24 V rail.
+6. Free PE3 if you plan to use it (remove or disconnect the old coin-hopper circuit).
