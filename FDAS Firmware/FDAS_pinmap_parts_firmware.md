@@ -18,11 +18,11 @@ Diagram images are in the `images` folder next to this file (PNG for viewing, SV
 | PC3 | ADC3 | Sounder Line B sense | same divider, supervision |
 | PE2 | ADC6 | 24 V supply monitor | divider from fused 24 V; used as ratio reference |
 | PE3 | ADC7 / GPIO | Spare | disconnect the old coin-hopper circuit before reusing |
-| Relay K1 | board driver | Sounder positive (Line A) | COM = fused V+, NO = Line A, NC unused |
-| Relay K2 | board driver | Sounder return (Line B) | COM = GND, NO = Line B, NC unused |
-| Relay K3 | board driver | Zone reset | COM = fused V+, NC = zone bus (zones on by default); NO = alternative |
+| Relay 1 | board driver | Zone reset (all zones) | **Rewire to NC:** COM = fused V+, NC = zone bus (zones on by default); NO = fallback |
+| Relay 2 | board driver | Sounder positive (Line A) | COM = fused V+, NO = Line A, NC unused |
+| Relay 3 | board driver | Sounder return (Line B) | COM = GND, NO = Line B, NC unused |
 
-Relay GPIO pins: use whichever pins the existing relay drivers already use (check the board schematic).
+Relay numbers follow the board. Only Relay 1 is rewired (to NC); Relays 2 and 3 keep the existing COM/NO wiring. Relay GPIO pins: use whichever pins the existing relay drivers already use (check the board schematic).
 
 Power notes:
 - Zone and sounder supply: 24 V (fused).
@@ -70,7 +70,7 @@ Power notes:
 | Part | Notes |
 |---|---|
 | Fuse (main 24 V) | sized for 3 zones + relays + horns |
-| Relays K1, K2, K3 | existing board relays; check DC contact rating at 24 V |
+| Relays 1, 2, 3 | existing board relays; check DC contact rating at 24 V |
 
 ### Through-hole (THT) part picks for universal perfboard
 
@@ -118,19 +118,19 @@ All field devices are in parallel across Zone + and Zone -. The EOL resistor sit
 
 Reference levels (24 V, example, verify on the bench): normal about 20 V, alarm about 8 to 11 V, open about 24 V, short about 0 V.
 
-### 3.3 Three zones with the shared reset relay (K3)
+### 3.3 Three zones with the shared reset relay (Relay 1)
 
-![Zone supply with K3](images/3_zone_supply_k3_reset.png)
+![Zone supply with Relay 1](images/3_zone_supply_relay1_reset.png)
 
-K3 feeds the zone bus from its NC contact, so the zones stay powered if the MCU hangs or reboots. Energize K3 for 2 to 3 s to reset latched detectors. If you use the NO contact instead, the zones are powered only while K3's coil is energized.
+Relay 1 feeds the zone bus from its NC contact, so the zones stay powered if the MCU hangs or reboots. Energize Relay 1 for 2 to 3 s to reset latched detectors. If you use the NO contact instead, the zones are powered only while Relay 1's coil is energized.
 
-### 3.4 Sounder circuit (supervised, K1 + K2)
+### 3.4 Sounder circuit (supervised, Relay 2 + Relay 3)
 
 ![Sounder circuit](images/4_sounder_circuit.png)
 
 How it works:
-- **Standby (K1, K2 off):** Line B sits near 17 V through Rs and the EOL path. Line A is held low by Rpd. Horns are reverse-biased, so they stay silent. Only the EOL resistor conducts, which allows supervision.
-- **Alarm (K2 on, then K1 on):** Line A goes to 24 V, Line B goes to GND, and the horns sound.
+- **Standby (Relay 2, Relay 3 off):** Line B sits near 17 V through Rs and the EOL path. Line A is held low by Rpd. Horns are reverse-biased, so they stay silent. Only the EOL resistor conducts, which allows supervision.
+- **Alarm (Relay 3 on, then Relay 2 on):** Line A goes to 24 V, Line B goes to GND, and the horns sound.
 - Expected Line B (standby): healthy about 17 V (ADC ~600), open about 22 V (~800), line short about 11.5 V (~410), Line B shorted to ground about 0 V.
 
 ---
@@ -144,7 +144,7 @@ How it works:
 #define DEBOUNCE_MS        1500    // state must persist before it is accepted
 #define RESET_OFF_MS       3000    // zone power interrupted for this long
 #define RESET_LOCKOUT_MS   8000    // ignore zone readings after reset
-#define SOUNDER_SETTLE_MS  200     // wait after switching K1/K2 before reading ADC3
+#define SOUNDER_SETTLE_MS  200     // wait after switching Relay 2/3 before reading ADC3
 #define WDT_TIMEOUT        WDTO_1S
 
 // ratios = V_node / V_supply, from the 47k/10k dividers (same ratio on every channel)
@@ -176,7 +176,7 @@ zone_t zone[3];
 
 ```c
 setup():
-  set relay outputs to safe states first (K1 off, K2 off, K3 so zones are powered)
+  set relay outputs to safe states first (Relay 2 off, Relay 3 off, Relay 1 off so the zones are powered via NC)
   init ADC (prescaler /128 at 16 MHz, /64 at 8 MHz), disable digital buffers (DIDR0)
   init LEDs, buzzer, buttons
   enable watchdog and brown-out detection
@@ -210,16 +210,16 @@ zstate_t classify_zone(i):
   return Z_NORMAL;
 ```
 
-Rough example ratios (24 V supply): open about 1.0, normal about 0.83 to 0.87, alarm about 0.35 to 0.5, short about 0. The sounder line uses the same method with its own learned baseline: healthy about 0.71, open about 0.93, short about 0.48, Line B shorted to ground about 0. A stuck K2 (contacts welded) reads like a ground fault in standby.
+Rough example ratios (24 V supply): open about 1.0, normal about 0.83 to 0.87, alarm about 0.35 to 0.5, short about 0. The sounder line uses the same method with its own learned baseline: healthy about 0.71, open about 0.93, short about 0.48, Line B shorted to ground about 0. A stuck Relay 3 (contacts welded) reads like a ground fault in standby.
 
 ### 4.5 Alarm outputs
 
 ```c
 sounder_on():     // order matters
-  K2_on();  delay(10..20 ms);  K1_on();  sounder_active = true;
+  relay3_on();  delay(10..20 ms);  relay2_on();  sounder_active = true;
 
 sounder_off():
-  K1_off(); delay(10..20 ms);  K2_off(); sounder_active = false;
+  relay2_off(); delay(10..20 ms);  relay3_off(); sounder_active = false;
   settle_timer = now + SOUNDER_SETTLE_MS;
 
 update_outputs():
@@ -230,11 +230,11 @@ update_outputs():
 
 Ignore ADC3 while the alarm is active (Line B is grounded then). Wait SOUNDER_SETTLE_MS after switching off before reading again.
 
-### 4.6 Zone reset (K3)
+### 4.6 Zone reset (Relay 1)
 
 ```c
 zone_reset():
-  zone_relay_cut();                  // K3 energized for the NC wiring, de-energized for NO
+  zone_relay_cut();                  // Relay 1 energized for the NC wiring, de-energized for NO
   delay(RESET_OFF_MS);               // keep the watchdog serviced
   zone_relay_restore();
   clear_all_latches();
@@ -247,7 +247,7 @@ After the lockout, any zone still reading alarm is a real alarm and latches agai
 
 - Zone open or short
 - Sounder line open, short or ground fault
-- K2 stuck closed (Line B about 0 V in standby)
+- Relay 3 stuck closed (Line B about 0 V in standby)
 - Supply monitor out of range
 - Watchdog or brown-out reset (log it)
 
@@ -264,8 +264,8 @@ After the lockout, any zone still reading alarm is a real alarm and latches agai
 ## 5. Board changes summary
 
 1. Add the 3 zone front ends (PTC, Rs, divider + clamp) on PC0 to PC2.
-2. Add the sounder resistors (Rs, Rpd, EOL), the Line B divider on PC3, and wire K1 and K2 as in 3.4.
+2. Add the sounder resistors (Rs, Rpd, EOL), the Line B divider on PC3, and wire Relays 2 and 3 as in 3.4.
 3. Add the supply monitor divider on PE2.
-4. Wire K3 as the zone reset (NC contact if you can reach the pin).
+4. Rewire Relay 1 as the zone reset (NC contact if you can reach the pin).
 5. Consider moving the MCU 5 V supply off USB to a regulator from the 24 V rail.
 6. Free PE3 if you plan to use it (remove or disconnect the old coin-hopper circuit).
