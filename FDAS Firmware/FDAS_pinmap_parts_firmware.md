@@ -37,7 +37,6 @@ Power notes:
 | Part | Value | Rating | Qty |
 |---|---|---|---|
 | Series resistor Rs | 680 ohm | 2 W, 1% | 3 |
-| PTC resettable fuse | 100 mA hold | 30 V or higher | 3 |
 | EOL resistor | 4.7 kohm | 1/4 W, 1% | 3 |
 | Divider top resistor | 47 kohm | 1/4 W, 1% | 3 |
 | Divider bottom resistor | 10 kohm | 1/4 W, 1% | 3 |
@@ -70,6 +69,7 @@ Power notes:
 | Part | Notes |
 |---|---|
 | Fuse (main 24 V) | sized for 3 zones + relays + horns |
+| Zone-bus fuse (optional) | 250 mA fast-blow, one for all three zones, after Relay 1 (see 3.3). Skip it if you check the wiring carefully before power-up. |
 | Relays 1, 2, 3 | existing board relays; check DC contact rating at 24 V |
 
 ### Through-hole (THT) part picks for universal perfboard
@@ -83,7 +83,7 @@ Common part families; confirm each datasheet and stock before ordering.
 | 47k, 10k, 4.7k EOL (zones), 10k EOL (sounder) | Axial metal-film, 1/4 W, 1% | The 1% matters for the dividers. |
 | 100 nF filter | Radial ceramic (X7R), 50 V, 2.54 or 5.08 mm pitch | Place it right at the ADC header pin. |
 | 5.1 V clamp | 1N5231B (DO-35, 500 mW) or 1N4733A (DO-41, 1 W) | Cathode to the ADC node, anode to GND. |
-| Zone PTC | Bourns MF-R010 (100 mA hold, 60 V, radial, 5 mm pitch) | Rated for 24 V with margin. |
+| Zone-bus fuse (optional) | 5x20 mm 250 mA fast-blow with PCB-mount holder | One shared fuse after Relay 1 instead of per-zone PTCs. |
 | TVS at field terminals | SA28A or P6KE30A (axial, DO-15) | Banded (cathode) end to the + line. |
 | Main fuse | 5x20 mm glass fuse with PCB-mount holder | Rate it for the total load. |
 | Field wiring connections | 5.08 mm pitch screw terminal blocks (2-pole) | One per zone, plus the sounder line. |
@@ -97,7 +97,7 @@ Perfboard tips:
 - Use thick wire or doubled solder bridges for the 24 V, GND and sounder current paths.
 - Keep each divider and clamp close to its ADC pin; the 47k top resistor makes the node high impedance and sensitive to noise.
 - Space the 2 W resistors and the TVS diodes away from other parts.
-- Mark zener, TVS and PTC orientation on the board before soldering.
+- Mark zener and TVS orientation on the board before soldering.
 - Use screw terminals for the relay-switched lines (Line A, Line B, zone bus) so horns and loads are easy to swap and test.
 
 ---
@@ -115,6 +115,8 @@ Maps 0 to 24 V down to 0 to 4.2 V. The clamp protects the pin from surges on fie
 ![One zone](images/2_zone_circuit.png)
 
 All field devices are in parallel across Zone + and Zone -. The EOL resistor sits at the last device, not on the board.
+
+There is no per-zone PTC. The 680 ohm resistor already limits a zone short to about 35 mA, and it is the sensing element, so it must stay. The optional 250 mA fuse is shared by all zones (shown once, after Relay 1). Before first power-up, measure the resistance from 24 V to each zone line to confirm Rs is in the path, and check for solder bridges.
 
 Reference levels (24 V, example, verify on the bench): normal about 20 V, alarm about 8 to 11 V, open about 24 V, short about 0 V.
 
@@ -263,7 +265,7 @@ After the lockout, any zone still reading alarm is a real alarm and latches agai
 
 ## 5. Board changes summary
 
-1. Add the 3 zone front ends (PTC, Rs, divider + clamp) on PC0 to PC2.
+1. Add the 3 zone front ends (Rs, divider + clamp) on PC0 to PC2, with the optional 250 mA zone-bus fuse after Relay 1.
 2. Add the sounder resistors (Rs, Rpd, EOL), the Line B divider on PC3, and wire Relays 2 and 3 as in 3.4.
 3. Add the supply monitor divider on PE2.
 4. Rewire Relay 1 as the zone reset (NC contact if you can reach the pin).
