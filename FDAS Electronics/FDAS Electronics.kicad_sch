@@ -1,0 +1,34 @@
+(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "b08df4d7-95c3-4e93-89c4-98726f00eb85")
+	(paper "A4")
+	(lib_symbols)
+	(text "PE2\nPE3"
+		(exclude_from_sim no)
+		(at 41.148 71.374 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "102c99ff-039a-46f6-91a0-5d41036715db")
+	)
+	(text "PC0\nPC1\nPC2\nPC3\nPE2\nPE3"
+		(exclude_from_sim no)
+		(at 41.148 68.834 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "2a7ec967-cee4-49e3-a623-ea1a22180882")
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)
