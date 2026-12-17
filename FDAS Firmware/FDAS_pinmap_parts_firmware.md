@@ -144,6 +144,13 @@ How it works:
 
 ## 4. Firmware outline
 
+The firmware is now drafted in `src/main.cpp` (PlatformIO project in this folder; build, serial commands and bench bring-up are in `README.md`). This section stays as the design outline. Where the code differs:
+
+- Thresholds are integer permille ratios (reading / 24 V reading x 1000) with fixed deltas from the learned normal: zone open above normal + 60, alarm below normal - 150, short below 120; sounder open above normal + 100, A-B short below normal - 120, ground below 120.
+- Alarm readings confirm after 1 s, faults after 3 s. The 8 s reset lockout also runs after every boot.
+- Learning is TEST held 5 s or serial `l`, with a plausibility window per channel; the POWER LED blinks while defaults are in use.
+- The panel button and LED assignment is still a placeholder (to be decided).
+
 ### 4.1 Pin and timing constants
 
 ```c
