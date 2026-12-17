@@ -1,32 +1,35 @@
 # FDAS test rig: pin map, parts, diagrams and firmware outline
 
-Controller: ATmega328PB (repurposed vending board), 3 conventional zones, 1 supervised sounder line, 3 relays.
+Controller: ATmega328PB (repurposed vending board RR-VMC-DB v4.1), 3 conventional zones, 1 supervised sounder line, 24 V supply monitor, 3 relays.
 
 > Test rig only. This is not a listed or approved fire alarm panel. A real building needs certified equipment (NFPA 72 / EN 54, per local authority).
 
-Diagram images are in the `images` folder next to this file (PNG for viewing, SVG for editing).
+This document matches the KiCad schematic in `FDAS Electronics/FDAS Electronics.kicad_sch`. Reference designators (R4, F1, D5 and so on) refer to that schematic. Diagram images are in the `images` folder next to this file (PNG for viewing, SVG for editing).
 
 ---
 
 ## 1. Pin map
 
-| Pin | Channel | Function | Notes |
-|---|---|---|---|
-| PC0 | ADC0 | Zone 1 sense | 47k/10k divider + clamp |
-| PC1 | ADC1 | Zone 2 sense | same |
-| PC2 | ADC2 | Zone 3 sense | same |
-| PC3 | ADC3 | Sounder Line B sense | same divider, supervision |
-| PE2 | ADC6 | 24 V supply monitor | divider from fused 24 V; used as ratio reference |
-| PE3 | ADC7 / GPIO | Spare | disconnect the old coin-hopper circuit before reusing |
-| Relay 1 | board driver | Zone reset (all zones) | **Rewire to NC:** COM = fused V+, NC = zone bus (zones on by default); NO = fallback |
-| Relay 2 | board driver | Sounder positive (Line A) | COM = fused V+, NO = Line A, NC unused |
-| Relay 3 | board driver | Sounder return (Line B) | COM = GND, NO = Line B, NC unused |
+| Signal | Board connector pin | MCU pin | ADC channel | Notes |
+|---|---|---|---|---|
+| ZONE1_ADC | HOPPER3_SIG | PC1 | ADC1 | Wired straight to the MCU, no passives on the board |
+| ZONE2_ADC | HOPPER2_SIG | PC0 | ADC0 | Same |
+| ZONE3_ADC | HOPPER1_SIG | PE3 | ADC7 | Same |
+| SOUNDERS_ADC | I/O SIG C3 | PC3 | ADC3 | Sounder Line B supervision |
+| 24V_ADC | BA_PULSE | PE2 | ADC6 | 24 V supply monitor. **Remove the bill acceptor pull-up** on this line |
+| (spare) | DHT_OUT | PC2 | ADC2 | Not used; its pull-up can stay |
 
-Relay numbers follow the board. Only Relay 1 is rewired (to NC); Relays 2 and 3 keep the existing COM/NO wiring. Relay GPIO pins: use whichever pins the existing relay drivers already use (check the board schematic).
+| Relay | Function | Wiring |
+|---|---|---|
+| Relay 1 | Zone reset (all zones) | **Rewire load from NO to NC:** COM = RELAY_V+ (+24 V), NC = F1 then zone bus, NO unused |
+| Relay 2 | Sounder positive (Line A) | COM = RELAY_V+ (+24 V), NO = R22 node, then F2, then Line A. NC unused |
+| Relay 3 | Sounder return (Line B) | **Rewire COM from V+ to V-:** COM = GND, NO = Line B. NC unused |
+
+Firmware: make sure the internal pull-ups on PC0, PC1, PC3, PE2 and PE3 are off (PORTx bit = 0). The old vending firmware may have enabled them.
 
 Power notes:
-- Zone and sounder supply: 24 V (fused).
-- MCU 5 V: currently from USB. Preferably derive it from the 24 V rail (7805 from the 12 V rail, or a buck module) so the MCU does not depend on a PC or charger.
+- RELAY_V+ and the board's +24VDC come straight from the 24 V supply. Use a supply with its own fuse or current limit, or add a main fuse of about 2 A at the 24 V input.
+- MCU 5 V: currently from USB. Preferably derive it from the 24 V rail (see the 5 V options below).
 
 ---
 
@@ -34,43 +37,45 @@ Power notes:
 
 ### Per zone (x3)
 
-| Part | Value | Rating | Qty |
+| Ref (Z1 / Z2 / Z3) | Part | Value | Rating |
 |---|---|---|---|
-| Series resistor Rs | 680 ohm | 2 W, 1% | 3 |
-| EOL resistor | 4.7 kohm | 1/4 W, 1% | 3 |
-| Divider top resistor | 47 kohm | 1/4 W, 1% | 3 |
-| Divider bottom resistor | 10 kohm | 1/4 W, 1% | 3 |
-| Filter capacitor | 100 nF | 50 V ceramic | 3 |
-| Clamp | 5.1 V zener (BZX84C5V1) or BAT54S to 5 V | | 3 |
-| TVS at zone terminals | 28 V standoff (e.g. SMAJ28A) | | 3 |
-| Call point series resistor (in each call point) | 470 ohm | 1/2 W | per call point |
+| R4 / R5 / R8 | Series resistor Rs | 680 ohm | 1 W (2 W safer, see note) |
+| R2 / R6 / R9 | Divider top | 47 kohm | 1/4 W, 1% |
+| R3 / R7 / R10 | Divider bottom | 10 kohm | 1/4 W, 1% |
+| C1 / C2 / C3 | Filter capacitor | 100 nF | 50 V ceramic |
+| D1 / D2 / D3 | Clamp zener | 1N5231B (5.1 V) | 500 mW |
+| D5 / D6 / D7 | TVS across Z+/Z- | SA28CA (bidirectional) | 500 W |
+| R11 / R15 / R18 | EOL (at last device) | 4.7 kohm | 1/4 W, 1% |
+| (in each call point) | Call point series resistor | 470 ohm | 1/2 W |
+
+Rs note: a sustained zone short dissipates about 0.85 W, which is 85% of a 1 W rating. That is acceptable on a bench rig if the part is lifted off the board; use 2 W for a permanent build.
 
 ### Sounder line
 
-| Part | Value | Rating | Qty |
+| Ref | Part | Value | Rating |
 |---|---|---|---|
-| Rs (feed to Line B) | 4.7 kohm | 1/2 W, 1% | 1 |
-| Rpd (pull-down on Line A) | 4.7 kohm | 1/2 W, 1% | 1 |
-| EOL (last horn) | 10 kohm | 1/4 W, 1% | 1 |
-| Divider 47k + 10k | | 1/4 W, 1% | 1 each |
-| 100 nF + 5.1 V clamp | | | 1 each |
-| Fuse | sized to total horn current | | 1 |
-| Horns | 24 V DC, polarized (series diode) | | as needed |
+| F2 | Sounder fuse (Relay 2 NO to Line A) | 1 A | size to total horn current |
+| R22 | Line A pull-down (relay side of F2) | 4.7 kohm | 1/2 W, 1% |
+| R23 | Line B pull-up to +24 V | 4.7 kohm | 1/2 W, 1% |
+| D8 | TVS across A+/B- | SA28CA (**must be bidirectional**) | 500 W |
+| R19 | EOL (after last horn) | 10 kohm | 1/4 W, 1% |
+| R20 / R21 | Divider 47k / 10k | | 1/4 W, 1% |
+| C4 / D4 | 100 nF + 1N5231B clamp | | |
+| LS1, LS2 | Horns | 24 V DC, polarized with series diode | as needed |
 
 ### Supply monitor (PE2)
 
-| Part | Value | Rating | Qty |
+| Ref | Part | Value | Rating |
 |---|---|---|---|
-| Divider 47k + 10k | | 1/4 W, 1% | 1 each |
-| 100 nF + 5.1 V clamp | | | 1 each |
+| R24 / R25 | Divider 47k / 10k from +24 V | | 1/4 W, 1% |
+| C5 / D9 | 100 nF + 1N5231B clamp | | |
 
 ### Shared
 
-| Part | Notes |
-|---|---|
-| Fuse (main 24 V) | sized for 3 zones + relays + horns |
-| Zone-bus fuse (optional) | 250 mA fast-blow, one for all three zones, after Relay 1 (see 3.3). Skip it if you check the wiring carefully before power-up. |
-| Relays 1, 2, 3 | existing board relays; check DC contact rating at 24 V |
+| Ref | Part | Notes |
+|---|---|---|
+| F1 | Zone-bus fuse, 500 mA | After Relay 1 NC, feeds all three zones |
+| Relays 1, 2, 3 | Existing board relays | Check the DC contact rating at 24 V |
 
 ### Through-hole (THT) part picks for universal perfboard
 
@@ -78,14 +83,13 @@ Common part families; confirm each datasheet and stock before ordering.
 
 | Function | THT part | Notes |
 |---|---|---|
-| Rs, 680 ohm, 2 W | Axial metal-oxide or metal-film, 2 W | Body about 11 mm long. Stand it vertically or lift it 3 to 5 mm off the board (up to 0.85 W in a short). 5% is acceptable since the firmware learns each zone's baseline. |
-| 4.7 kohm 1/2 W (sounder Rs, Rpd), 470 ohm 1/2 W (call point) | Axial metal-film, 1/2 W, 1% | Common stock values. |
-| 47k, 10k, 4.7k EOL (zones), 10k EOL (sounder) | Axial metal-film, 1/4 W, 1% | The 1% matters for the dividers. |
+| Rs, 680 ohm | Axial metal-oxide or metal-film, 1 W or 2 W | Stand it vertically or lift it 3 to 5 mm off the board. 5% is acceptable since the firmware learns each zone's baseline. |
+| 4.7 kohm 1/2 W (R22, R23), 470 ohm 1/2 W (call point) | Axial metal-film, 1/2 W, 1% | Common stock values. |
+| 47k, 10k, 4.7k EOL, 10k EOL | Axial metal-film, 1/4 W, 1% | The 1% matters for the dividers. |
 | 100 nF filter | Radial ceramic (X7R), 50 V, 2.54 or 5.08 mm pitch | Place it right at the ADC header pin. |
-| 5.1 V clamp | 1N5231B (DO-35, 500 mW) or 1N4733A (DO-41, 1 W) | Cathode to the ADC node, anode to GND. |
-| Zone-bus fuse (optional) | 5x20 mm 250 mA fast-blow with PCB-mount holder | One shared fuse after Relay 1 instead of per-zone PTCs. |
-| TVS at field terminals | SA28A or P6KE30A (axial, DO-15) | Banded (cathode) end to the + line. |
-| Main fuse | 5x20 mm glass fuse with PCB-mount holder | Rate it for the total load. |
+| 5.1 V clamp | 1N5231B (DO-35, 500 mW) | Cathode to the ADC node, anode to GND. |
+| TVS | SA28CA (axial, DO-15, bidirectional) | No polarity. Use the CA (bidirectional) part on all four positions; a unidirectional SA28A on the sounder line would conduct in standby and break supervision. |
+| F1, F2 | 5x20 mm fast-blow fuse with PCB-mount holder | 500 mA (F1) and 1 A (F2). |
 | Field wiring connections | 5.08 mm pitch screw terminal blocks (2-pole) | One per zone, plus the sounder line. |
 | Signal links | 2.54 mm pin headers or Dupont-style connectors | ADC and relay signal connections. |
 
@@ -96,9 +100,10 @@ Optional 5 V supply (to get off USB):
 Perfboard tips:
 - Use thick wire or doubled solder bridges for the 24 V, GND and sounder current paths.
 - Keep each divider and clamp close to its ADC pin; the 47k top resistor makes the node high impedance and sensitive to noise.
-- Space the 2 W resistors and the TVS diodes away from other parts.
-- Mark zener and TVS orientation on the board before soldering.
+- Space the 680 ohm resistors and the TVS diodes away from other parts.
+- Mark zener orientation on the board before soldering.
 - Use screw terminals for the relay-switched lines (Line A, Line B, zone bus) so horns and loads are easy to swap and test.
+- Before first power-up, measure the resistance from 24 V to each zone line to confirm Rs is in the path, and check for solder bridges.
 
 ---
 
@@ -108,15 +113,15 @@ Perfboard tips:
 
 ![Divider with clamp](images/1_divider_clamp.png)
 
-Maps 0 to 24 V down to 0 to 4.2 V. The clamp protects the pin from surges on field cabling. The same circuit is used on PC0 to PC3 and on PE2 (24 V supply monitor, fed from the fused 24 V rail).
+Maps 0 to 24 V down to 0 to 4.2 V. The clamp protects the pin from surges on field cabling. Used on PC1, PC0, PE3 (zones), PC3 (sounder Line B) and PE2 (24 V monitor).
+
+The 1N5231B leaks a few microamps near its knee, which pulls the open-circuit reading slightly low. The learned baselines absorb most of it. If open and normal end up too close on the bench, a BAT54S or BAT85 Schottky clamp to +5 V leaks much less.
 
 ### 3.2 One zone in detail (repeat for zones 1 to 3)
 
 ![One zone](images/2_zone_circuit.png)
 
-All field devices are in parallel across Zone + and Zone -. The EOL resistor sits at the last device, not on the board.
-
-There is no per-zone PTC. The 680 ohm resistor already limits a zone short to about 35 mA, and it is the sensing element, so it must stay. The optional 250 mA fuse is shared by all zones (shown once, after Relay 1). Before first power-up, measure the resistance from 24 V to each zone line to confirm Rs is in the path, and check for solder bridges.
+All field devices are in parallel across Zone + and Zone -. The EOL resistor sits at the last device, not on the board. The 680 ohm resistor limits a zone short to about 35 mA and is the sensing element, so it must stay.
 
 Reference levels (24 V, example, verify on the bench): normal about 20 V, alarm about 8 to 11 V, open about 24 V, short about 0 V.
 
@@ -124,24 +129,31 @@ Reference levels (24 V, example, verify on the bench): normal about 20 V, alarm 
 
 ![Zone supply with Relay 1](images/3_zone_supply_relay1_reset.png)
 
-Relay 1 feeds the zone bus from its NC contact, so the zones stay powered if the MCU hangs or reboots. Energize Relay 1 for 2 to 3 s to reset latched detectors. If you use the NO contact instead, the zones are powered only while Relay 1's coil is energized.
+Relay 1 feeds the zone bus from its NC contact through F1, so the zones stay powered if the MCU hangs or reboots. Energize Relay 1 for 2 to 3 s to reset latched detectors. If F1 blows, all three zone nodes drop to about 0 V at the same time.
 
 ### 3.4 Sounder circuit (supervised, Relay 2 + Relay 3)
 
 ![Sounder circuit](images/4_sounder_circuit.png)
 
 How it works:
-- **Standby (Relay 2, Relay 3 off):** Line B sits near 17 V through Rs and the EOL path. Line A is held low by Rpd. Horns are reverse-biased, so they stay silent. Only the EOL resistor conducts, which allows supervision.
-- **Alarm (Relay 3 on, then Relay 2 on):** Line A goes to 24 V, Line B goes to GND, and the horns sound.
-- Expected Line B (standby): healthy about 17 V (ADC ~600), open about 22 V (~800), line short about 11.5 V (~410), Line B shorted to ground about 0 V.
+- **Standby (Relay 2, Relay 3 off):** R23 pulls Line B up to 24 V; R22 pulls Line A down through F2. Horns are reverse-biased, so they stay silent. The only current path is +24 V, R23, Line B, EOL, Line A, F2, R22, GND, so the supervision current also passes through F2.
+- **Alarm (Relay 3 on, then Relay 2 on):** Line A goes to 24 V through F2, Line B goes to GND, and the horns sound.
+- Expected Line B (standby): healthy about 17 V (ADC ~600), open line **or blown F2** about 22 V (~800), line short about 11.5 V (~410), Line B shorted to ground about 0 V.
 
 ---
 
 ## 4. Firmware outline
 
-### 4.1 Timing and tuning constants
+### 4.1 Pin and timing constants
 
 ```c
+// ADC channels (ADMUX MUX bits)
+#define ADC_ZONE1     1   // PC1, HOPPER3_SIG
+#define ADC_ZONE2     0   // PC0, HOPPER2_SIG
+#define ADC_ZONE3     7   // PE3, HOPPER1_SIG
+#define ADC_SOUNDER   3   // PC3, I/O SIG C3
+#define ADC_SUPPLY    6   // PE2, BA_PULSE
+
 #define ADC_SAMPLES        16      // averaging per reading
 #define DEBOUNCE_MS        1500    // state must persist before it is accepted
 #define RESET_OFF_MS       3000    // zone power interrupted for this long
@@ -154,6 +166,8 @@ How it works:
 #define ZONE_SHORT_MAX     0.10f
 #define SND_NORMAL_TOL     0.06f
 #define SND_SHORT_MAX      0.10f
+#define SUPPLY_MIN_V       21.0f
+#define SUPPLY_MAX_V       28.0f
 ```
 
 All thresholds are examples. Measure the real values on the bench and adjust.
@@ -164,6 +178,7 @@ All thresholds are examples. Measure the real values on the bench and adjust.
 typedef enum { Z_NORMAL, Z_ALARM, Z_OPEN, Z_SHORT } zstate_t;
 
 typedef struct {
+  uint8_t  adc_ch;            // ADC_ZONE1..3
   float    ratio_normal;      // learned at commissioning
   zstate_t raw;               // instantaneous classification
   zstate_t stable;            // after debounce
@@ -171,7 +186,7 @@ typedef struct {
   uint32_t since_ms;          // time raw state last changed
 } zone_t;
 
-zone_t zone[3];
+zone_t zone[3] = { {ADC_ZONE1}, {ADC_ZONE2}, {ADC_ZONE3} };
 ```
 
 ### 4.3 Main structure
@@ -179,24 +194,27 @@ zone_t zone[3];
 ```c
 setup():
   set relay outputs to safe states first (Relay 2 off, Relay 3 off, Relay 1 off so the zones are powered via NC)
-  init ADC (prescaler /128 at 16 MHz, /64 at 8 MHz), disable digital buffers (DIDR0)
+  configure PC0, PC1, PC3, PE2, PE3 as inputs with pull-ups off
+  init ADC (AVCC reference, prescaler /128 at 16 MHz, /64 at 8 MHz)
+  disable digital buffers on PC0, PC1, PC3 (DIDR0)
   init LEDs, buzzer, buttons
   enable watchdog and brown-out detection
   learn_normal():   // run once at commissioning, store in EEPROM
-      for each zone: ratio_normal = avg(adc_zone / adc_supply)
-      sounder: ratio_normal = avg(adc3 / adc_supply)
+      for each zone: ratio_normal = avg(adc(zone.adc_ch) / adc(ADC_SUPPLY))
+      sounder: ratio_normal = avg(adc(ADC_SOUNDER) / adc(ADC_SUPPLY))
 
 loop():
   wdt_reset()
-  read_supply()                                   // ADC6, averaged
+  read_supply()                                   // ADC6 (PE2), averaged
   if (!reset_lockout_active) {
       for each zone i:
           raw = classify_zone(i)                   // see 4.4
           debounce(zone[i], raw, DEBOUNCE_MS)
           if (zone[i].stable == Z_ALARM) zone[i].alarm_latched = true
+      check_f1()                                   // see 4.4
   }
   if (!sounder_active && sounder_settled)
-      sounder_state = classify_sounder()           // open / short / ground / normal
+      sounder_state = classify_sounder()           // open (or F2 blown) / short / ground / normal
   update_outputs()                                 // see 4.5
   handle_buttons()                                 // silence, reset
 ```
@@ -205,14 +223,18 @@ loop():
 
 ```c
 zstate_t classify_zone(i):
-  r = adc_zone[i] / adc_supply                     // ratio
+  r = adc(zone[i].adc_ch) / adc(ADC_SUPPLY)       // ratio
   if (r < ZONE_SHORT_MAX)                          return Z_SHORT;
   if (r > zone[i].ratio_normal + ZONE_NORMAL_TOL)  return Z_OPEN;
   if (r < zone[i].ratio_normal - ZONE_NORMAL_TOL)  return Z_ALARM;
   return Z_NORMAL;
+
+check_f1():
+  // all three zones short at once while the supply is normal = F1 blown (or Relay 1 stuck open)
+  if (all zones raw == Z_SHORT && supply in range)  report F1_FAULT instead of three zone shorts
 ```
 
-Rough example ratios (24 V supply): open about 1.0, normal about 0.83 to 0.87, alarm about 0.35 to 0.5, short about 0. The sounder line uses the same method with its own learned baseline: healthy about 0.71, open about 0.93, short about 0.48, Line B shorted to ground about 0. A stuck Relay 3 (contacts welded) reads like a ground fault in standby.
+Rough example ratios (24 V supply): open about 1.0, normal about 0.83 to 0.87, alarm about 0.35 to 0.5, short about 0. The sounder line uses the same method with its own learned baseline: healthy about 0.71, open or F2 blown about 0.93, short about 0.48, Line B shorted to ground about 0. A stuck Relay 3 (contacts welded) reads like a ground fault in standby.
 
 ### 4.5 Alarm outputs
 
@@ -227,7 +249,7 @@ sounder_off():
 update_outputs():
   any_alarm = zone[0..2].alarm_latched
   if (any_alarm && !silenced)  sounder_on(); else sounder_off();
-  LEDs: per-zone alarm / fault; fault LED and buzzer for open, short or supply out of range
+  LEDs: per-zone alarm / fault; fault LED and buzzer for open, short, fuse or supply faults
 ```
 
 Ignore ADC3 while the alarm is active (Line B is grounded then). Wait SOUNDER_SETTLE_MS after switching off before reading again.
@@ -236,9 +258,9 @@ Ignore ADC3 while the alarm is active (Line B is grounded then). Wait SOUNDER_SE
 
 ```c
 zone_reset():
-  zone_relay_cut();                  // Relay 1 energized for the NC wiring, de-energized for NO
+  relay1_on();                       // NC wiring: energizing cuts zone power
   delay(RESET_OFF_MS);               // keep the watchdog serviced
-  zone_relay_restore();
+  relay1_off();
   clear_all_latches();
   reset_lockout_until = now + RESET_LOCKOUT_MS;   // detectors need time to power up
 ```
@@ -248,15 +270,17 @@ After the lockout, any zone still reading alarm is a real alarm and latches agai
 ### 4.7 Fault conditions to report
 
 - Zone open or short
-- Sounder line open, short or ground fault
+- F1 blown (all three zones read short together, supply normal)
+- Sounder line open or F2 blown, short, or ground fault
 - Relay 3 stuck closed (Line B about 0 V in standby)
-- Supply monitor out of range
+- Supply out of range (24V_ADC outside SUPPLY_MIN_V to SUPPLY_MAX_V)
 - Watchdog or brown-out reset (log it)
 
 ### 4.8 Robustness checklist
 
 - Enable the watchdog and brown-out detection.
 - Set relay outputs to safe states first thing at boot.
+- Keep internal pull-ups off on all ADC pins.
 - Keep thresholds as constants, or in EEPROM, so they can be tuned.
 - Store learned normal values in EEPROM and re-learn only on command.
 - Service the watchdog during the reset delay.
@@ -265,9 +289,10 @@ After the lockout, any zone still reading alarm is a real alarm and latches agai
 
 ## 5. Board changes summary
 
-1. Add the 3 zone front ends (Rs, divider + clamp) on PC0 to PC2, with the optional 250 mA zone-bus fuse after Relay 1.
-2. Add the sounder resistors (Rs, Rpd, EOL), the Line B divider on PC3, and wire Relays 2 and 3 as in 3.4.
-3. Add the supply monitor divider on PE2.
-4. Rewire Relay 1 as the zone reset (NC contact if you can reach the pin).
-5. Consider moving the MCU 5 V supply off USB to a regulator from the 24 V rail.
-6. Free PE3 if you plan to use it (remove or disconnect the old coin-hopper circuit).
+1. Rewire Relay 1's load from NO to NC (zone bus through F1).
+2. Rewire Relay 3's COM from V+ to V- (GND).
+3. Remove the bill acceptor pulse pull-up on BA_PULSE (PE2), which now carries 24V_ADC.
+4. Build the 3 zone front ends (Rs, divider + clamp, TVS) on HOPPER3/2/1_SIG (PC1, PC0, PE3).
+5. Build the sounder line (F2, R22 on the relay side of F2, R23, D8, EOL R19) and its divider on C3 (PC3).
+6. Build the 24 V monitor divider (R24, R25, C5, D9) on BA_PULSE (PE2).
+7. Consider moving the MCU 5 V supply off USB to a regulator from the 24 V rail.
