@@ -650,9 +650,17 @@ void setup(){
     shiftRegOut.set(PANEL_BUTTON_COMMON_SR_PIN, HIGH);
 
     // Analog inputs: no pull-ups (the old vending firmware may have used them), digital input
-    // buffers off. On the 328PB, DIDR0 covers ADC0..ADC7 (PE2 / PE3 are ADC6 / ADC7).
+    // buffers off where the chip header has the bit. The PlatformIO toolchain's 328PB header only
+    // defines ADC0D..ADC5D, so the PE2 / PE3 (ADC6 / ADC7) buffers stay on there; that only costs
+    // a little supply current and does not affect the readings.
     for (uint8_t i = 0; i < sizeof(analogPins); i++) pinMode(analogPins[i], INPUT);
-    DIDR0 |= _BV(ADC0D) | _BV(ADC1D) | _BV(ADC3D) | _BV(ADC6D) | _BV(ADC7D);
+    DIDR0 |= _BV(ADC0D) | _BV(ADC1D) | _BV(ADC3D);
+#ifdef ADC6D
+    DIDR0 |= _BV(ADC6D);
+#endif
+#ifdef ADC7D
+    DIDR0 |= _BV(ADC7D);
+#endif
 
     Serial.begin(115200);
     Serial.println(F("FDAS Controller (test rig, not an approved panel)"));
